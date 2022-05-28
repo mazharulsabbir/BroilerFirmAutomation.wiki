@@ -1,4 +1,4 @@
-`c
+```c
 #if defined(ESP32)
 #include <WiFi.h>
 #include <FirebaseESP32.h>
@@ -242,4 +242,4 @@ void loop()
     Serial.println("Data Changed! \n");
     // When stream data is available, do anything here...
   }
-}`
+}```
