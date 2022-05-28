@@ -47,6 +47,19 @@ int count = 0;
 
 volatile bool dataChanged = false;
 
+#include "DHT.h"
+#include <Wire.h>
+
+#define DHTPIN 2     // what pin we're connected to
+
+// Uncomment whatever type you're using!
+#define DHTTYPE DHT11   // DHT 11 
+
+// Initialize DHT sensor for normal 16mhz Arduino
+DHT dht(DHTPIN, DHTTYPE);
+
+unsigned long sendDhtDataPrevMillis = 0;
+
 // relay module pin
 int pin5 = D5;
 int pin6 = D6;
@@ -69,6 +82,78 @@ void setupRelayModulePins() {
   resetDeviceStatus();
 }
 
+void readWaterLevelSensorData() {
+  int waterLevelValue = analogRead(A0); // Water Level Sensor output pin connected A0
+  Serial.println(waterLevelValue);  // See the Value In Serial Monitor
+  delay(100);      // for timer
+
+  String parentPath = "/user/" + uid + "/firm_data/water-level";
+  FirebaseJson json;
+
+  json.set("value", waterLevelValue);
+
+  bool _write = false;
+
+  if (waterLevelValue > 400 && waterLevelValue < 500) {
+    // low
+    json.set("level", "low");
+    _write = true;
+  }  else if (waterLevelValue >= 500 && waterLevelValue < 550) {
+    // medium
+    json.set("level", "medium");
+    _write = true;
+  } else if (waterLevelValue >= 550) {
+    // full
+    json.set("level", "high");
+    _write = true;
+  } else {
+    _write = false;
+  }
+
+  if (Firebase.ready() && _write)
+  {
+    Serial.printf("Set water level sensor json... %s\n", Firebase.RTDB.setJSON(&fbdo, parentPath.c_str(), &json) ? "ok" : fbdo.errorReason().c_str());
+  }
+}
+
+void readDhtSensorData() {
+  if (millis() - sendDhtDataPrevMillis > 2000)
+  {
+    sendDhtDataPrevMillis = millis();
+
+    // Reading temperature or humidity takes about 250 milliseconds!
+    // Sensor readings may also be up to 2 seconds 'old' (its a very slow sensor)
+    float h = dht.readHumidity();
+    // Read temperature as Celsius
+    float t = dht.readTemperature();
+    // Read temperature as Fahrenheit
+    float f = dht.readTemperature(true);
+
+    // Check if any reads failed and exit early (to try again).
+    if (isnan(h) || isnan(t) || isnan(f)) {
+      Serial.println("Failed to read from DHT sensor!");
+      return;
+    }
+
+    // Compute heat index
+    // Must send in temp in Fahrenheit!
+    float hi = dht.computeHeatIndex(f, h);
+
+    if (Firebase.ready())
+    {
+      String parentPath = "/user/" + uid + "/firm_data/dht11";
+      FirebaseJson json;
+
+      json.set("temp_c", t);
+      json.set("temp_f", f);
+      json.set("humidity", h);
+      json.set("heat_index", hi);
+
+      Serial.printf("Set dht11 sensor json... %s\n", Firebase.RTDB.setJSON(&fbdo, parentPath.c_str(), &json) ? "ok" : fbdo.errorReason().c_str());
+    }
+  }
+}
+
 void resetDeviceStatus() {
   if (Firebase.ready())
   {
@@ -79,8 +164,8 @@ void resetDeviceStatus() {
     json.set("device2/status", false);
     json.set("device3/status", false);
     json.set("device4/status", false);
-    
-    Serial.printf("Set json... %s\n", Firebase.RTDB.setJSON(&fbdo, parentPath.c_str(), &json) ? "ok" : fbdo.errorReason().c_str());
+
+    Serial.printf("Set device json... %s\n", Firebase.RTDB.setJSON(&fbdo, parentPath.c_str(), &json) ? "ok" : fbdo.errorReason().c_str());
   }
 }
 
@@ -231,6 +316,8 @@ void setup()
     Serial.printf("stream begin error, %s\n\n", stream.errorReason().c_str());
 
   Firebase.setMultiPathStreamCallback(stream, streamCallback, streamTimeoutCallback);
+  dht.begin();
+
   setupRelayModulePins();
 }
 
@@ -242,5 +329,8 @@ void loop()
     Serial.println("Data Changed! \n");
     // When stream data is available, do anything here...
   }
+
+  readWaterLevelSensorData();
+  readDhtSensorData();
 }
 ```
